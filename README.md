@@ -68,3 +68,13 @@ src/main/resources/
 ## 致谢
 
 - TaCZ 开发组（MUKSC / MCModderAnchor）提供枪械与瞄具框架。
+
+## 自动构建
+
+本仓库（U4PLUS/TaCZ-PIP）是源码仓库 `Aetk649/TaCZ-PIP` 的构建镜像：每次推送到 `main`
+都会由 GitHub Actions 构建一次，并把产物以 **pre-release** 形式发布到
+[Releases](https://github.com/U4PLUS/TaCZ-PIP/releases)。
+
+- 工作流：`.github/workflows/build.yml`
+- 编译期依赖 `libs/tacz-*-compile-only.jar` 不入库，CI 现场从 TaCZ 1.1.8-hotfix-r7 发行 jar
+  中提取 `*.class` 重新打包（约 1.5MB），因此 clone 后直接 `./gradlew build` 也能复现。

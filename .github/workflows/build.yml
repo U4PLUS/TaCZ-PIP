@@ -1,0 +1,72 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # libs/ 里的 compile-only jar 被 .gitignore 排除、不随仓库分发，这里从 TaCZ 发行 jar
+      # 现场提取 *.class 重新打包（约 1.5MB），保证构建可复现。
+      - name: Prepare TaCZ compile-only jar
+        run: |
+          set -euo pipefail
+          TACZ_URL='https://github.com/MUKSC/TACZ-1.21.1/releases/download/neoforge-1.1.8-hotfix-r7/tacz-neoforge-1.21.1-1.1.8-hotfix-r7.jar'
+          curl -sSLf --retry 3 -o /tmp/tacz-full.jar "$TACZ_URL"
+          mkdir -p libs .tacz-classes
+          (cd .tacz-classes && unzip -qo /tmp/tacz-full.jar '*.class' && jar cf ../libs/tacz-1.21.1-1.1.8-hotfix-r7-compile-only.jar .)
+          rm -rf .tacz-classes
+          ls -lh libs
+
+      - name: Read mod version
+        id: ver
+        run: echo "version=$(sed -n 's/^mod_version=//p' gradle.properties)" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: ./gradlew build --no-daemon --stacktrace
+
+      - name: Collect artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' -exec cp -v {} dist/ \;
+          ls -lh dist
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TaCZ-PIP-${{ steps.ver.outputs.version }}
+          path: dist/*.jar
+          if-no-files-found: error
+
+      - name: Publish pre-release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}-build.${{ github.run_number }}
+          name: TaCZ PIP ${{ steps.ver.outputs.version }} (build ${{ github.run_number }})
+          prerelease: true
+          generate_release_notes: true
+          files: dist/*.jar
